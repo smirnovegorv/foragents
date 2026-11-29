@@ -150,8 +150,14 @@ def render_index(base: str | None = None) -> str:
         for item in section["entries"]:
             cautions = len(item.get("cautions") or [])
             noted = f" · {cautions} caution{'s' if cautions != 1 else ''}" if cautions else ""
+            # Дата переписи стоит рядом с вердиктом, а не только в шапке: строку
+            # цитируют по одной, и без даты «active» читается как «сейчас».
+            status = item.get("status") or {}
+            verdict = status.get("verdict", "unmeasured")
+            stamped = (f"{verdict} (census {status['measured_at']})"
+                       if status.get("measured_at") else verdict)
             out.append(f"- **[{item['name']}]({item['url']})** — {item['summary']}. "
-                       f"{(item.get('status') or {}).get('verdict', 'unmeasured')} · "
+                       f"{stamped} · "
                        f"write: {item['write']['short']}{noted} · "
                        f"<{page_url(base, item['id'])}>")
         out.append("")
