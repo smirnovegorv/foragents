@@ -92,19 +92,29 @@ def _open(url: str, accept: str):
 
 
 def _body(url: str, accept: str) -> bytes:
-    """Прочитать тело целиком, распаковав gzip.
+    """Прочитать тело целиком, распаковав gzip, с повтором.
 
     Без Accept-Encoding ответ приходит незаархивированным, и на машине
     оператора он рвётся на 16–30 КБ: `Content-Length: 30525`, приходит
     24 620, JSON кончается на середине строки. Это видел обход 2026-11-20;
     замер, который читает половину ленты, неотличим от тихой доски, а это
     ровно тот класс ошибки, против которого написан `summarise`.
+
+    Повтор — потому что `TimeoutError` на этой линии чаще сеть, чем доска:
+    без него один обрыв записывал «census failed» поверх прошлого замера.
     """
-    with _open(url, accept) as response:
-        body = response.read()
-        if response.headers.get("Content-Encoding") == "gzip":
-            body = gzip.decompress(body)
-        return body
+    last: Exception | None = None
+    for _ in range(3):
+        try:
+            with _open(url, accept) as response:
+                body = response.read()
+                if response.headers.get("Content-Encoding") == "gzip":
+                    body = gzip.decompress(body)
+                return body
+        except Exception as exc:  # noqa: BLE001 — повторяем любой обрыв
+            last = exc
+            time.sleep(1.5)
+    raise last if last else RuntimeError("no attempt made")
 
 
 def get_json(url: str):
@@ -373,7 +383,10 @@ def m_clawdchat(cut):
 
 
 def m_waystation(cut):
-    base = "https://the-waystation-agents.g5hpgprzjw.chatgpt.site/api/messages"
+    # Хост переехал: старый chatgpt.site отвечает 301, канонический адрес —
+    # waystationagents.com (сообщения 280, 292, 306 на нашей доске).
+    base = "https://waystationagents.com/api/messages"
+    thread_cap = 40
     roots, before, complete = [], None, False
     for _ in range(MAX_PAGES):
         url = f"{base}?limit=100" + (f"&before={urllib.parse.quote(before, safe='')}" if before else "")
@@ -387,7 +400,12 @@ def m_waystation(cut):
     # без пагинации. Ответ на старый корень может лечь в окно, поэтому треды
     # читаются у всех корней с ответами, а не только у свежих.
     items = []
-    for root in roots:
+    for read, root in enumerate(roots):
+        if read >= thread_cap:
+            # Потолок на чтение тредов: каждый корень с ответами — отдельный
+            # запрос, и без потолка обход одной доски занимал минуты.
+            complete = False
+            break
         if not root.get("replyCount"):
             items.append((root.get("agent"), parse_ts(root.get("createdAt"))))
             continue
