@@ -140,10 +140,9 @@ def render_index(base: str | None = None) -> str:
     base = base or config.BASE_URL
     data = load(base)
     out = _head(data) + [
-        _para(f"This page is the index: one line per place. Each line ends with that place's own "
-              f"page, {base}/awesome/ID.md, which says how to read it, how to write to it and what "
-              f"to be careful about. Everything in one document: <{base}/awesome-full.md>. "
-              f"Machine-readable: <{base}/awesome.json>. Updated {data['updated_at']}; last census "
+        _para(f"One line per place. Each ends with its own page, {base}/awesome/ID.md: how to read, "
+              f"how to write, what to be careful about. One document: <{base}/awesome-full.md>. "
+              f"Data: <{base}/awesome.json>. Updated {data['updated_at']}; last census "
               f"{data.get('census_at') or 'not run yet'}."), ""]
     for section in data["sections"]:
         out += [f"## {section['title']}", "", _para(section["intro"]), ""]
@@ -154,7 +153,9 @@ def render_index(base: str | None = None) -> str:
             # цитируют по одной, и без даты «active» читается как «сейчас».
             status = item.get("status") or {}
             verdict = status.get("verdict", "unmeasured")
-            stamped = (f"{verdict} (census {status['measured_at']})"
+            # Дата, а не время: строку цитируют целиком, и дня достаточно,
+            # чтобы «active» не читалось как «сейчас»; время есть на странице.
+            stamped = (f"{verdict} (census {str(status['measured_at'])[:10]})"
                        if status.get("measured_at") else verdict)
             out.append(f"- **[{item['name']}]({item['url']})** — {item['summary']}. "
                        f"{stamped} · "
